@@ -406,9 +406,13 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ live screen + polling
 
+    /** Counts live polls; the keyboard / mouse results are fetched on every tenth. */
+    private volatile int inputPoll;
+
     private void showLive() {
         liveShown = true;
         seeded = false;
+        inputPoll = 0;
         failures = 0;
         phoneTab = null;
         body.removeAllViews();
@@ -445,6 +449,7 @@ public final class MainActivity extends Activity {
             int code = 0;
             long ms = 0;
             JSONObject obj = null, series = null;
+            JSONArray inputs = null;
             String err = null;
             try {
                 if (needSeed) {
@@ -458,6 +463,13 @@ public final class MainActivity extends Activity {
                     ms = r.ms;
                     if (r.code == 200) obj = new JSONObject(r.body);
                 }
+                if (code == 200 && inputPoll++ % 10 == 0) {
+                    // LagLens before 1.2 on the PC answers 404: the section then stays hidden.
+                    try {
+                        Api.Result r = Api.get(host, port, "/v1/input", token, 2500);
+                        if (r.code == 200) inputs = new JSONArray(r.body);
+                    } catch (Exception ignored) { }
+                }
             } catch (Exception ex) {
                 err = ex.getClass().getSimpleName();
             }
@@ -465,6 +477,7 @@ public final class MainActivity extends Activity {
             final long fms = ms;
             final JSONObject fo = obj, fs = series;
             final String fe = err;
+            final JSONArray fi = inputs;
             ui.post(() -> {
                 if (!polling || screen == null) return;
                 if (fc == 401) {
@@ -474,6 +487,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (fs != null) { screen.chart.seed(fs); seeded = true; }
+                if (fi != null) screen.updateInput(fi);
                 if (fo != null) { failures = 0; screen.update(fo, fms); }
                 else {
                     failures++;
@@ -498,7 +512,8 @@ public final class MainActivity extends Activity {
         final Chart chart = new Chart(MainActivity.this);
         TextView pcName, connText, banner, orbIcon, headline, reason, bigValue, bigLabel, footer;
         View connDot, orb;
-        LinearLayout gameCard, causeCard, nowRow, pcBox;
+        LinearLayout gameCard, causeCard, nowRow, pcBox, inputBox;
+        String inputShown = "";
         TextView gameTitle, gameServer, gameStats, gameNote, causeVerdict, causeDetail, pcHead, pcReason, fpsLine;
         TextView wifiSignal, wifiBand, wifiSpeed, wifiLatency;
         GridLayout tiles, pcTiles;
@@ -611,6 +626,10 @@ public final class MainActivity extends Activity {
             pcBox.addView(fpsLine, lp(0, 6, 0, 0));
             col.addView(pcBox);
 
+            // keyboard, mouse and controller tests made on the PC
+            inputBox = column();
+            col.addView(inputBox);
+
             // this phone's wi-fi
             col.addView(section("This phone's Wi-Fi"));
             LinearLayout wc = card();
@@ -628,6 +647,40 @@ public final class MainActivity extends Activity {
             footer = text("", 12, INK3, false);
             col.addView(footer, lp(0, 6, 0, 0));
             return sv;
+        }
+
+        void updateInput(JSONArray tests) {
+            if (tests.toString().equals(inputShown)) return;
+            inputShown = tests.toString();
+            inputBox.removeAllViews();
+            inputBox.addView(section("Keyboard and mouse"));
+            if (tests.length() == 0) {
+                LinearLayout c = card();
+                c.addView(text("Not tested yet. On the PC, open LagLens and then Keyboard and mouse; the results show up here.", 13, INK2, false));
+                inputBox.addView(c);
+                return;
+            }
+            java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT);
+            for (int i = 0; i < tests.length(); i++) {
+                JSONObject t = tests.optJSONObject(i);
+                JSONArray ms = t == null ? null : t.optJSONArray("metrics");
+                if (ms == null) continue;
+                LinearLayout c = card();
+                c.addView(text(t.optString("name"), 16, INK, true));
+                c.addView(text("Tested " + df.format(new java.util.Date(t.optLong("ts") * 1000)), 12, INK3, false), lp(0, 2, 0, 4));
+                for (int k = 0; k < ms.length(); k++) {
+                    JSONObject m = ms.optJSONObject(k);
+                    if (m == null) continue;
+                    LinearLayout r = row();
+                    LinearLayout l = column();
+                    l.addView(text(m.optString("title"), 12, INK2, false));
+                    l.addView(text(m.optString("text"), 15, INK, true));
+                    r.addView(l, new LinearLayout.LayoutParams(0, WRAP, 1));
+                    r.addView(chip(m.optInt("grade", -1)));
+                    c.addView(r, lp(0, 8, 0, 0));
+                }
+                inputBox.addView(c);
+            }
         }
 
         void unreachable(int fails, String err) {

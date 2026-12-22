@@ -7,7 +7,7 @@ namespace LagLens;
 
 internal sealed class Options
 {
-    public bool Tray, Show, Uninstall, Portable, Limited, SelfTest, SelfTestGame, Demo, NoMonitor;
+    public bool Tray, Show, Uninstall, Portable, Limited, SelfTest, SelfTestGame, SelfTestInput, Demo, NoMonitor;
     public string? DataDir, Screenshot, Page, MakeReport, Range, DebugJs, PhonePin, FramesExe;
     public int Seconds = 20, Scroll;
     public long SessionId;
@@ -28,6 +28,7 @@ internal sealed class Options
                 case "--limited": o.Limited = true; break;
                 case "--selftest": o.SelfTest = true; break;
                 case "--selftest-game": o.SelfTestGame = true; break;
+                case "--selftest-input": o.SelfTestInput = true; break;
                 case "--demo": o.Demo = true; break;
                 case "--no-monitor": o.NoMonitor = true; break;
                 case "--data": o.DataDir = Next(); break;

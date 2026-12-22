@@ -87,6 +87,7 @@
     back: '<path d="M15 5l-7 7 7 7"/>',
     exit: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9"/>',
     cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    input: '<rect x="2" y="7" width="13" height="10" rx="2"/><path d="M5 10.5h.01M8.5 10.5h.01M12 10.5h.01M6 14h5"/><rect x="17.5" y="7" width="5" height="10" rx="2.5"/><path d="M20 9.5v1.5"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
   };
 
@@ -532,6 +533,7 @@
   const NAV = [
     ['overview', 'Now', 'now'],
     ['pc', 'PC', 'cpu'],
+    ['input', 'Keyboard and mouse', 'input'],
     ['sessions', 'Game sessions', 'game'],
     ['history', 'History', 'history'],
     ['apps', 'Apps', 'apps'],
@@ -1514,6 +1516,151 @@
     onCleanup(() => { liveSubs.delete(onLive); charts.forEach(c => c.destroy()); });
   }
 
+  // ================================================================ page: Keyboard and mouse
+  function pageInput(root) {
+    root.append(pageHead('Keyboard and mouse', 'How much delay your keyboard, mouse and controller add, and whether they work properly.',
+      h('button', { class: 'btn', type: 'button', onclick: e => { e.currentTarget.blur(); api('input.reset').then(poll).catch(showError); } }, icon('refresh'), 'Start over')));
+    const note = h('div');
+    const pad = h('section', { class: 'card pad' },
+      h('div', { class: 'pad-title' }, 'Test here'),
+      h('p', { class: 'muted' }, 'Move the mouse in fast circles for 5 seconds, click a few times, then press at least 20 keys. For a controller, move both sticks in circles.'),
+      h('p', { class: 'small faint', style: 'margin-top:6px' }, 'LagLens measures only when a key or button is pressed. It never keeps which key it was, and it listens only while this page is open and no game is running.'));
+    const devHost = h('div', { class: 'stack' });
+    const chartCard = card('Mouse reports per second', 'The fastest moment of each second', tableButton(() => chart));
+    const chart = new TimeChart(chartCard.body, {
+      series: [{ key: 'rate', label: 'Reports per second', color: C.game }], legend: false, yFmt: v => `${Math.round(v)} per second`, axisFmt: v => String(Math.round(v)),
+      floor: 140, height: 170, empty: 'Move the mouse in fast circles.', guide: 'Higher and steadier is better. It drops when you move slowly or stop; that is normal.',
+    });
+    const cmp = card('Is my keyboard slower than my mouse?', 'The delay inside a device (switch, electronics, wireless) can only be seen by comparing two devices');
+    const chainCard = card('From press to screen in your last game', 'Estimate: which part of the delay is the device, the game and the screen');
+    const setCard = card('Windows settings and sound');
+    const oldCard = card('Earlier results', 'Saved each time you leave this page after a test');
+    root.append(note, pad, devHost, chartCard.el, cmp.el, chainCard.el, setCard.el, oldCard.el);
+
+    // Keys pressed for the test must not scroll the page or press buttons.
+    const eat = e => { if (e.key !== 'Tab' && !(e.target instanceof HTMLSelectElement) && !(e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ') && e.target.matches(':focus-visible'))) e.preventDefault(); };
+    window.addEventListener('keydown', eat);
+    onCleanup(() => window.removeEventListener('keydown', eat));
+
+    const devs = new Map();
+    const LINK_NOTE = {
+      Bluetooth: 'Bluetooth: Windows can\'t read its polling time. Bluetooth usually adds more delay than a cable or a USB dongle.',
+      'Built-in': 'Built into the laptop: it has no USB polling, so its wait can\'t be read.',
+      Unknown: 'Windows gives no connection details for this device.',
+    };
+    function renderDevice(d) {
+      let it = devs.get(d.key);
+      if (!it) {
+        const tiles = tileGrid();
+        it = { tiles, dot: h('span', { class: 'dev-dot' }), title: h('h3'), pills: h('div', { class: 'row-actions' }), none: h('p', { class: 'small muted' }) };
+        it.el = h('section', { class: 'dev' }, h('div', { class: 'card-head' }, h('div', { class: 'dev-title' }, it.dot, it.title), it.pills), it.none, tiles.el);
+        devs.set(d.key, it);
+      }
+      it.dot.classList.toggle('on', d.active);
+      it.title.textContent = d.name;
+      const kind = { keyboard: 'Keyboard', mouse: 'Mouse', touchpad: 'Touchpad', controller: 'Controller', other: 'Other' }[d.kind];
+      clear(it.pills).append(h('span', { class: 'pill' }, kind), d.link !== 'Software' ? h('span', { class: 'pill' }, d.link) : '',
+        d.presses ? h('span', { class: 'pill' }, h('b', {}, String(d.presses)), (d.kind === 'keyboard' ? 'press' : 'click') + (d.presses === 1 ? '' : d.kind === 'keyboard' ? 'es' : 's')) : '');
+      const hasWait = d.metrics.some(m => m.key.endsWith('wait'));
+      it.none.textContent = d.link === 'Software' ? 'Input made by a program (macro, remote control), not by a device.' : hasWait ? '' : LINK_NOTE[d.link] || 'This device doesn\'t say how often it is polled.';
+      it.none.hidden = !it.none.textContent;
+      it.tiles.update(d.metrics);
+      return it.el;
+    }
+
+    let order = '';
+    function renderDevices(list) {
+      const els = list.map(renderDevice), o = list.map(d => d.key).join();
+      if (o !== order) { order = o; clear(devHost).append(...els); }
+    }
+
+    const cmpText = h('div', { class: 'cause-verdict' });
+    const cmpBtn = h('button', { class: 'btn primary', type: 'button' }, 'Start comparison');
+    let comparing = false;
+    cmpBtn.addEventListener('click', () => {
+      comparing = !comparing;
+      cmpBtn.blur();
+      api('input.compare', { value: comparing }).then(poll).then(loadOld).catch(showError);
+    });
+    cmp.body.append(
+      h('ol', { class: 'steps' },
+        h('li', {}, 'Press Start comparison, then move the pointer over the "Test here" box.'),
+        h('li', {}, 'Lay the mouse on the keyboard so that its left button rests on a key, for example Space.'),
+        h('li', {}, 'Push them down together with one finger, 15 times or more. One push must trigger both.')),
+      h('div', { class: 'row-actions', style: 'margin:12px 0' }, cmpBtn), cmpText,
+      h('p', { class: 'small faint', style: 'margin-top:6px' }, 'The result includes how evenly you push, so it is good for spotting differences of 5 ms or more. To compare two keyboards, run it once with each.'));
+
+    function renderCompare(c) {
+      comparing = !!c;
+      cmpBtn.textContent = c ? 'Stop and save' : 'Start comparison';
+      cmpBtn.classList.toggle('primary', !c);
+      cmpText.textContent = c ? c.text : '';
+      cmpText.hidden = !c;
+    }
+
+    function renderChain(c) {
+      clear(chainCard.body);
+      if (!c || !c.rows.length) { chainCard.body.append(h('p', { class: 'muted' }, 'Play a game with LagLens running in Standard mode first: this needs its FPS.')); return; }
+      chainCard.body.append(table([
+        { label: 'Device', get: r => h('b', {}, r.name) },
+        { label: 'Waiting for the PC to ask', r: true, get: r => fmtMs(r.wait) },
+        { label: 'Game making the picture', r: true, get: r => fmtMs(r.frames) },
+        { label: 'Screen drawing it', r: true, get: r => fmtMs(r.screen) },
+        { label: 'Total', r: true, get: r => h('b', {}, `about ${r.typical} ms`) },
+        { label: 'Likely range', r: true, get: r => `${r.low}–${r.high} ms` },
+      ], c.rows), h('p', { class: 'small muted', style: 'margin-top:10px' },
+        `Worked out from ${c.game} at ${c.fps} FPS${c.hz ? ` and your ${c.hz} Hz screen` : ''}, not measured. Not included, because software can't see it: the delay inside the device and the screen's own processing.`));
+    }
+
+    function renderSettings(d) {
+      const a = d.audio;
+      clear(setCard.body).append(table([
+        { label: 'What', get: r => r[0] }, { label: 'Yours', get: r => h('b', {}, r[1]) }, { label: 'Should be', get: r => r[2] },
+        { label: 'Verdict', get: r => chip(r[3]) }, { label: 'Notes', get: r => h('span', { class: 'muted' }, r[4]) },
+      ], [
+        ['Filter Keys', d.filterKeys ? 'On' : 'Off', 'Off', d.filterKeys ? 4 : 0, d.filterKeys ? `Windows holds back key presses${d.filterMs ? ` by up to ${d.filterMs} ms` : ''}. Turn it off in Settings → Accessibility → Keyboard.` : 'Windows passes key presses on immediately.'],
+        ['Enhance pointer precision', d.accel ? 'On' : 'Off', 'Off for shooters', d.accel ? 2 : 0, d.accel ? 'Mouse acceleration: the same hand movement moves a different distance depending on speed. It adds no delay, and games with raw input ignore it.' : 'No mouse acceleration.'],
+        ...(a ? [['Sound output', a.name, 'Cable or USB dongle', a.bluetooth ? 3 : 5, a.bluetooth ? 'Bluetooth sound is typically 100 to 250 ms late (usual figure, not measured here). Use the USB dongle or a cable for games.' : 'Not Bluetooth, so no Bluetooth sound delay.']] : []),
+      ]));
+    }
+
+    async function loadOld() {
+      const list = await api('input.tests');
+      clear(oldCard.body);
+      if (!list.length) { oldCard.body.append(h('p', { class: 'muted' }, 'No saved results yet.')); return; }
+      oldCard.body.append(table([
+        { label: 'When', get: x => h('span', { class: 'nowrap' }, ago(x.ts)) }, { label: 'Device', get: x => x.name },
+        { label: 'Results', get: x => (x.results || []).map(m => h('div', {}, `${m.title}: `, h('b', {}, m.text), m.grade >= 0 && m.grade <= 4 ? h('span', { class: 'muted' }, ` (${GRADE[m.grade]})`) : null)) },
+      ], list));
+    }
+
+    let busy = false, setKey = '', chainKey = '', chartKey = '';
+    async function poll() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const d = await api('input.live');
+        if (app.page !== 'input') return;
+        clear(note);
+        if (d.game) note.append(h('div', { class: 'banner info' }, icon('info'), h('div', { class: 'grow' }, h('b', {}, 'Paused while a game is running. '), 'LagLens doesn\'t listen to the keyboard or mouse during games. Close the game to test.')));
+        else if (d.error) note.append(h('div', { class: 'banner' }, icon('warn'), h('div', { class: 'grow' }, d.error)));
+        pad.classList.toggle('off', !d.listening);
+        cmpBtn.disabled = !d.listening;
+        renderDevices(d.devices);
+        const ck = d.chart ? `${d.chart.t.length}|${d.chart.t.at(-1)}|${d.chart.rate.at(-1)}` : '';
+        if (ck !== chartKey || !ck) { chartKey = ck; if (ck || !chart.raw) chart.setData(d.chart || { t: [] }); }
+        renderCompare(d.compare);
+        const k1 = JSON.stringify([d.accel, d.filterKeys, d.filterMs, d.audio]), k2 = JSON.stringify(d.chain);
+        if (k1 !== setKey) { setKey = k1; renderSettings(d); }
+        if (k2 !== chainKey) { chainKey = k2; renderChain(d.chain); }
+      } finally { busy = false; }
+    }
+    poll().catch(showError);
+    loadOld().catch(showError);
+    const timer = setInterval(() => poll().catch(showError), 500);
+    onCleanup(() => { clearInterval(timer); chart.destroy(); });
+  }
+
   // ================================================================ welcome
   function showWelcome() {
     const o = $('#overlay');
@@ -1534,7 +1681,7 @@
 
   // ================================================================ start
   const pages = {
-    overview: pageOverview, pc: pagePc, sessions: pageSessions, history: pageHistory,
+    overview: pageOverview, pc: pagePc, input: pageInput, sessions: pageSessions, history: pageHistory,
     apps: pageApps, report: pageReport, settings: pageSettings,
   };
 

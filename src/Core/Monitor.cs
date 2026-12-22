@@ -54,6 +54,7 @@ internal sealed class Monitor : IGameSink, IDisposable
     public readonly Settings Settings;
     public readonly IpLookup Ip;
     public readonly GameTracker Games;
+    public readonly InputMonitor Input;
     public readonly SampleRing Ring = new(3600);
     readonly Pinger _pinger = new();
     readonly ProcessTable _procs = new();
@@ -134,6 +135,7 @@ internal sealed class Monitor : IGameSink, IDisposable
         Settings = settings;
         Ip = new IpLookup(store);
         Games = new GameTracker(this);
+        Input = new InputMonitor(this);
         _outage = new OutageTracker(this);
         _wantEtw = useEtw;
         if (IPAddress.TryParse(settings.Anchor1, out var a1)) _a1 = a1;
@@ -168,6 +170,7 @@ internal sealed class Monitor : IGameSink, IDisposable
 
     public void Dispose()
     {
+        Input.Dispose();
         _cts.Cancel();
         _thread?.Join(4000);
         NetworkChange.NetworkAddressChanged -= OnNetChanged;

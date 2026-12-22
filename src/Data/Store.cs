@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS routes(id INTEGER PRIMARY KEY, mid INTEGER, ts INTEGE
 CREATE INDEX IF NOT EXISTS routes_mid ON routes(mid);
 CREATE TABLE IF NOT EXISTS ipinfo(ip TEXT PRIMARY KEY, host TEXT, city TEXT, region TEXT, country TEXT, org TEXT, fetched INTEGER);
 CREATE TABLE IF NOT EXISTS netinfo(ts INTEGER PRIMARY KEY, json TEXT);
+CREATE TABLE IF NOT EXISTS input_tests(id INTEGER PRIMARY KEY, ts INTEGER, dev TEXT, name TEXT, kind TEXT, json TEXT);
 """;
 
     static readonly (string name, string type)[] HwCols =
@@ -293,6 +294,15 @@ CREATE TABLE IF NOT EXISTS netinfo(ts INTEGER PRIMARY KEY, json TEXT);
         }
     }
 
+    public void AddInputTest(long ts, string dev, string name, string kind, string json)
+    {
+        lock (_w.Gate)
+        {
+            using var st = _w.Prepare("INSERT INTO input_tests(ts, dev, name, kind, json) VALUES(?,?,?,?,?)");
+            st.Bind(1, ts).Bind(2, dev).Bind(3, name).Bind(4, kind).Bind(5, json).Run();
+        }
+    }
+
     /// <summary>Closes sessions/matches left open by a crash or shutdown.</summary>
     public void CloseDangling()
     {
@@ -320,6 +330,7 @@ UPDATE events SET t1 = ts WHERE t1 IS NULL AND kind = 'outage';
             using (var st = _w.Prepare("DELETE FROM minutes WHERE m < ?")) st.Bind(1, year / 60).Run();
             using (var st = _w.Prepare("DELETE FROM stalls WHERE ts_ms < ?")) st.Bind(1, year * 1000).Run();
             using (var st = _w.Prepare("DELETE FROM netinfo WHERE ts < ?")) st.Bind(1, year).Run();
+            using (var st = _w.Prepare("DELETE FROM input_tests WHERE ts < ?")) st.Bind(1, year).Run();
             _w.Exec("PRAGMA wal_checkpoint(TRUNCATE);");
         }
     }
@@ -330,7 +341,7 @@ UPDATE events SET t1 = ts WHERE t1 IS NULL AND kind = 'outage';
         {
             _w.Exec("""
 DELETE FROM samples; DELETE FROM minutes; DELETE FROM sessions; DELETE FROM matches; DELETE FROM stalls;
-DELETE FROM events; DELETE FROM app_minute; DELETE FROM flow_minute; DELETE FROM routes; DELETE FROM netinfo;
+DELETE FROM events; DELETE FROM app_minute; DELETE FROM flow_minute; DELETE FROM routes; DELETE FROM netinfo; DELETE FROM input_tests;
 """);
             _w.Exec("VACUUM;");
         }
@@ -565,6 +576,19 @@ DELETE FROM events; DELETE FROM app_minute; DELETE FROM flow_minute; DELETE FROM
             st.Bind(1, atOrBefore);
             return st.Step() ? st.Text(0) : null;
         }
+    }
+
+    /// <summary>Saved keyboard / mouse / controller results, newest first.</summary>
+    public List<(long ts, string dev, string name, string kind, string json)> GetInputTests(int limit)
+    {
+        var list = new List<(long, string, string, string, string)>();
+        lock (_r.Gate)
+        {
+            using var st = _r.Prepare("SELECT ts, dev, name, kind, json FROM input_tests ORDER BY id DESC LIMIT ?");
+            st.Bind(1, limit);
+            while (st.Step()) list.Add((st.Long(0), st.Text(1) ?? "", st.Text(2) ?? "", st.Text(3) ?? "", st.Text(4) ?? "[]"));
+        }
+        return list;
     }
 
     public (long first, long last, long rows) SampleSpan()

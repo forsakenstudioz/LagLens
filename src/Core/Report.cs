@@ -166,6 +166,26 @@ internal static class AiReport
                           (last != null && last.RefreshHz > 0 ? $"; screen refresh rate {last.RefreshHz} Hz" : "") +
                           (last != null && last.Power != 0 ? "; a laptop" : ""));
         }
+        var tests = mon.Store.GetInputTests(200).DistinctBy(x => x.dev).ToList();
+        if (tests.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Keyboard, mouse and controller tests (latest result of each; measured on LagLens' test page, not during the game):");
+            sb.AppendLine();
+            sb.AppendLine("| Device | Tested | Measure | Result | Should be | Verdict | Notes |");
+            sb.AppendLine("|---|---|---|---|---|---|---|");
+            foreach (var t in tests)
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(t.json);
+                    foreach (var m in doc.RootElement.EnumerateArray())
+                    {
+                        string S(string k) => Esc(m.GetProperty(k).GetString());
+                        sb.AppendLine($"| {Esc(t.name)} | {Fmt.DateTimeText(t.ts)} | {S("title")} | {S("text")} | {S("should")} | {Grades.Label(m.GetProperty("grade").GetInt32())} | {S("sub")} |");
+                    }
+                }
+                catch (System.Text.Json.JsonException) { }
+        }
         var route = mon.Store.GetRoute(null);
         if (route != null)
         {
@@ -383,6 +403,7 @@ internal static class AiReport
         sb.AppendLine("- **CPU load / memory / graphics card busy / GPU temperature**: Windows' own counters (the same Task Manager uses), every 1–5 s depending on the mode. GPU temperature comes from the graphics driver.");
         sb.AppendLine("- **FPS and frame stutters**: from the game's own DirectX \"Present\" events (the method PresentMon and NVIDIA FrameView use). A stutter is a frame that took at least 3× the usual frame time and at least 25 ms. Games that don't use DirectX (some Vulkan/OpenGL games) show no FPS.");
         sb.AppendLine("- **What caused the lag**: each second of play is checked; it is a network second if the game server's data stopped, a ping was lost or much slower than usual, or the internet was down; a PC second if a frame stuttered, the game stopped sending (PC hitch) or FPS fell below half of its usual value.");
+        sb.AppendLine("- **Keyboard / mouse tests**: \"added wait\" is half the interval at which the PC polls the device (from its USB descriptor or the measured report rate). Report rate and late reports are timed with Windows' Raw Input API while the user moves the device fast. The delay inside the device itself (switch, debounce, wireless) can't be measured by software; the keyboard-vs-mouse comparison only shows the difference between the two.");
         sb.AppendLine("- LagLens never reads or touches the game process, injects nothing and installs no driver, so it is invisible to anti-cheat systems.");
         sb.AppendLine();
         sb.AppendLine("Verdict thresholds used (Excellent / Good / Okay / Poor / Very bad):");

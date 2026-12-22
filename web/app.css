@@ -305,3 +305,14 @@ pre.preview { margin: 0; max-height: 420px; overflow: auto; background: #0b0d12;
 .usage b { color: var(--ink-2); font-weight: 600; }
 .pin { font-size: 34px; font-weight: 700; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
 .mode-choice { display: grid; gap: 8px; margin-top: 8px; }
+
+/* ---------------------------------------------------------------- keyboard and mouse */
+.pad { border-style: dashed; border-color: rgba(56, 208, 255, 0.45); padding: 26px 22px; text-align: center; user-select: none; }
+.pad.off { opacity: 0.5; }
+.pad-title { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+.dev .card-head { margin-bottom: 10px; }
+.dev > p { margin-bottom: 10px; }
+.dev-title { display: flex; align-items: center; gap: 10px; }
+.dev-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--na); }
+.dev-dot.on { background: var(--accent); }
+.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--ink-2); }

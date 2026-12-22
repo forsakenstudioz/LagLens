@@ -108,6 +108,9 @@ internal static class PhoneLink
         Thread.Sleep(3500);
         sb.AppendLine("live with token: " + Get("/v1/live", token));
         sb.AppendLine("series with token: " + Get("/v1/series?seconds=60", token));
+        mon.Store.AddInputTest(Now, "t:1", "Test mouse", "mouse", "[{\"title\":\"Report rate\",\"text\":\"1000 per second\",\"grade\":0,\"should\":\"500 or more\",\"sub\":\"\"}]");
+        sb.AppendLine("input tests without token: " + Get("/v1/input"));
+        sb.AppendLine("input tests with token: " + Get("/v1/input", token));
         sb.AppendLine("events with token: " + Get("/v1/events", token));
         // discovery
         try
@@ -316,6 +319,10 @@ internal static class PhoneLink
                 int sec = int.TryParse(Query(query, "seconds"), out var x) ? Math.Clamp(x, 30, 1800) : 300;
                 return (200, J(Bridge.Series(mon.Ring.Last(sec), 600)));
             }
+            case "/v1/input":
+                // Latest keyboard / mouse / controller test of each device.
+                return (200, J(mon.Store.GetInputTests(200).DistinctBy(x => x.dev).Take(8)
+                    .Select(x => new { x.ts, x.dev, x.name, x.kind, metrics = JsonSerializer.Deserialize<JsonElement>(x.json) }).ToList()));
             case "/v1/events":
             {
                 long to = Now;

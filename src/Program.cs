@@ -19,6 +19,7 @@ internal static class Program
         {
             if (o.SelfTest) return SelfTest.Run(o);
             if (o.SelfTestGame) return GameSim.Run();
+            if (o.SelfTestInput) return InputSim.Run();
             if (o.MakeReport != null) return MakeReport(o);
             if (o.Uninstall) return Installer.UninstallFlow(o);
             if (o.Demo)

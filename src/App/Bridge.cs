@@ -238,6 +238,17 @@ internal sealed class Bridge
             case "settings.set":
                 return SetSetting(S(p, "key"), p);
 
+            case "input.live":
+                return _mon.Input.Live();
+            case "input.reset":
+                _mon.Input.Reset();
+                return true;
+            case "input.compare":
+                _mon.Input.Compare(B(p, "value"));
+                return true;
+            case "input.tests":
+                return _mon.Store.GetInputTests(60).Select(x => new { x.ts, x.dev, x.name, x.kind, results = Hops(x.json) }).ToList();
+
             case "phone.status":
                 return PhoneLink.Status();
             case "phone.enable":
