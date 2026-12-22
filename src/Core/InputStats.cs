@@ -7,10 +7,10 @@ namespace LagLens;
 internal sealed class InputStats
 {
     public const double ChatterMs = 30;
-    const double WindowMs = 100, PauseMs = 20;
+    const double WindowMs = 400, PauseMs = 20;
     const int MaxWindows = 100, MaxGaps = 4096;
 
-    // report rate: rates of 100 ms windows without a pause in them
+    // report rate: rates of 400 ms windows without a pause in them (shorter ones turn uneven arrival at 125/s into 143/s)
     readonly Queue<double> _windows = new();
     double _winStart = double.NaN, _last = double.NaN;
     int _winCount, _lastMag;
@@ -26,8 +26,11 @@ internal sealed class InputStats
     public int Chatter { get; private set; }
     public int MaxHeld { get; private set; }
     public double ShortestHold => _holds.Count == 0 ? double.NaN : _holds.Min();
-    public bool HasRate => _windows.Count >= 5;
+    public bool HasRate => _windows.Count >= 4;
     public int FastGaps => _gaps.Count;
+
+    /// <summary>The next report starts a new measurement (the time since the last one means nothing).</summary>
+    public void Break() => _last = double.NaN;
 
     /// <summary>A movement (or controller) report. <paramref name="mag"/> = how far it moved, in counts.</summary>
     public void Motion(double ms, int mag)
@@ -78,7 +81,18 @@ internal sealed class InputStats
     }
 
     /// <summary>Reports per second while moving fast (the 90th percentile, so slow movement doesn't pull it down).</summary>
-    public double Rate => HasRate ? Pct(_windows, 0.9) : double.NaN;
+    public double Rate
+    {
+        get
+        {
+            if (!HasRate) return double.NaN;
+            double windows = Pct(_windows, 0.9);
+            if (_gaps.Count < 200) return windows;
+            // Reports skipped in slower moments pull the count down a little; the usual gap doesn't suffer from that. Trust it when both roughly agree.
+            double usual = 1000 / Pct(_gaps, 0.5);
+            return Math.Abs(usual - windows) <= 0.25 * usual ? usual : windows;
+        }
+    }
 
     /// <summary>99% of the reports arrived within this many ms of the previous one.</summary>
     public double Gap99 => _gaps.Count >= 200 ? Pct(_gaps, 0.99) : double.NaN;

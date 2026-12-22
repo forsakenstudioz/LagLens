@@ -1542,6 +1542,17 @@
     window.addEventListener('keydown', eat);
     onCleanup(() => window.removeEventListener('keydown', eat));
 
+    // A focused web page makes Windows limit the mouse to 125 reports per second, so using the mouse hands the focus to the window itself.
+    let focusAt = 0;
+    const handFocus = () => {
+      if (!document.hasFocus() || performance.now() - focusAt < 100) return;
+      focusAt = performance.now();
+      api('input.focus').catch(() => { });
+    };
+    window.addEventListener('pointermove', handFocus);
+    window.addEventListener('pointerup', handFocus);
+    onCleanup(() => { window.removeEventListener('pointermove', handFocus); window.removeEventListener('pointerup', handFocus); });
+
     const devs = new Map();
     const LINK_NOTE = {
       Bluetooth: 'Bluetooth: Windows can\'t read its polling time. Bluetooth usually adds more delay than a cable or a USB dongle.',

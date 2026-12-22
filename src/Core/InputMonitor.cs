@@ -139,11 +139,12 @@ internal sealed unsafe class InputMonitor : IDisposable
                 double now = Now();
                 if (m.msg == WM_INPUT)
                 {
-                    if (now - fgAt > 250)
+                    if (now - fgAt > 50)
                     {
                         fgAt = now;
-                        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var pid);
-                        front = pid == (uint)AppInfo.OwnPid || AnyWindow;
+                        bool was = front;
+                        front = Native.OwnFocus() || AnyWindow;
+                        if (front != was) lock (_g) foreach (var x in _devs.Values) x.Stats.Break();
                     }
                     uint size = 4096;
                     uint got = GetRawInputData(m.l, 0x10000003, buf, ref size, 24);
@@ -187,7 +188,7 @@ internal sealed unsafe class InputMonitor : IDisposable
             {
                 ushort bf = *(ushort*)(p + 4);
                 int x = *(int*)(p + 12), y = *(int*)(p + 16);
-                // Windows 11 slows mouse reports down for apps in the background, so only the active window counts.
+                // Windows 11 passes real mice on at only 125 reports per second unless this process has the focus (simulated input is not limited).
                 if ((x != 0 || y != 0) && front) d.Stats.Motion(ms, Math.Abs(x) + Math.Abs(y));
                 for (int i = 0; i < 5; i++)
                 {
@@ -219,9 +220,8 @@ internal sealed unsafe class InputMonitor : IDisposable
 
         bool pointer = i.Kind is "mouse" or "touchpad" or "controller";
         double rate = s.Rate;
-        // Windows 11 can limit mouse reports to an app to about 125 per second. When USB allows far more, that number says nothing about the mouse.
-        bool limited = i.Kind == "mouse" && InputStats.Nominal(rate) == 125 && i.PollMs <= 2;
-        double poll = double.IsNaN(rate) || limited || i.Kind == "controller" && !double.IsNaN(i.PollMs) ? i.PollMs : 1000 / rate;
+        // The measured rate wins over the USB data: a rate set in the mouse's own software (Synapse, G HUB ...) isn't visible in its USB descriptor.
+        double poll = double.IsNaN(rate) || i.Kind == "controller" && !double.IsNaN(i.PollMs) ? i.PollMs : 1000 / rate;
         int nom = InputStats.Nominal(rate);
         if (!double.IsNaN(poll))
         {
@@ -240,15 +240,14 @@ internal sealed unsafe class InputMonitor : IDisposable
             {
                 bool slower = !double.IsNaN(i.PollMs) && rate < 1000 / i.PollMs * 0.8;
                 int g = i.Kind == "mouse" ? Grades.Higher(rate, 850, 430, 215, 105) : Grades.Higher(rate, 430, 215, 105, 55);
-                Add("rate", "Report rate", $"{nom} per second", limited ? 5 : g, should,
+                Add("rate", "Report rate", $"{nom} per second", g, should,
                     "How many times per second the device really reports, measured while you move it fast. Slow movement sends fewer reports; that is normal.",
-                    limited ? $"USB allows {C(1000 / i.PollMs, "0")}. Either Windows is slowing the reports to LagLens, or the mouse is set to 125 in its own software. Click in the test box and try again."
-                    : $"measured {C(rate, "0")} per second" + (slower ? $"; its USB connection allows {C(1000 / i.PollMs, "0")}" : ""));
+                    $"measured {C(rate, "0")} per second" + (slower ? $"; its USB connection allows {C(1000 / i.PollMs, "0")}. Check the polling rate in the mouse's own software, then test again with fast circles" : ""));
             }
             if (i.Kind == "mouse")
             {
                 double late = s.LatePct;
-                if (!double.IsNaN(late) && !limited)
+                if (!double.IsNaN(late))
                     Add("late", "Late reports", Fmt.Pct(late), Grades.Lower(late, 0.2, 1, 3, 8), "under 1%",
                         "Reports that came at least three times later than normal while you moved fast. Causes: a busy PC, a USB hub, or weak wireless signal. You feel it as a skipping cursor.",
                         $"99% arrive within {C(s.Gap99)} ms");

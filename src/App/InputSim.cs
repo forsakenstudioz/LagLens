@@ -30,13 +30,21 @@ internal static class InputSim
         }
         var mix = Move(1000, 4000, 0.1, 0, 2500);
         Check("slow movement is not counted as late or as a low rate", InputStats.Nominal(mix.Rate) == 1000 && mix.LatePct == 0, $"rate {mix.Rate:0.0}, late {mix.LatePct:0.00}%");
+        var skips = new InputStats();
+        double st = 1000;
+        for (int i = 0; i < 5000; i++) skips.Motion(st += rnd.NextDouble() < 0.13 ? 2 : 1, 12);
+        Check("1000 Hz with 13% skipped reports (as measured on a real mouse) is 1000", InputStats.Nominal(skips.Rate) == 1000, $"rate {skips.Rate:0.0}");
         var late = Move(1000, 5000, 0.1, 50);
         Check("2% late reports are found", late.LatePct is > 1.5 and < 2.5, $"late {late.LatePct:0.00}%");
 
         MetricResult Rate(double hz, double pollMs) =>
             InputMonitor.Metrics(new InputDevice { Kind = "mouse", Link = "USB", PollMs = pollMs }, Move(hz, (int)hz * 3, 0.1)).First(x => x.Title == "Report rate");
         Check("1000 Hz mouse is Excellent, 125 Hz mouse is Poor", Rate(1000, 1).Grade == 0 && Rate(125, 8).Grade == 3, $"{Rate(1000, 1).Grade}, {Rate(125, 8).Grade}");
-        Check("125 on a 1000 Hz USB connection is not judged", Rate(125, 1).Grade == 5, $"{Rate(125, 1).Grade}: {Rate(125, 1).Sub}");
+        Check("125 on a 1000 Hz USB connection is Poor and points to the setting", Rate(125, 1).Grade == 3 && Rate(125, 1).Sub.Contains("polling rate"), $"{Rate(125, 1).Grade}: {Rate(125, 1).Sub}");
+        var wait = InputMonitor.Metrics(new InputDevice { Kind = "mouse", Link = "USB", PollMs = 1 }, Move(125, 400, 0.1)).First(x => x.Title.StartsWith("Added wait"));
+        Check("its added wait uses the measured rate", wait.Grade == 3 && wait.Text == "4 ms", $"{wait.Text}, grade {wait.Grade}");
+        var uneven = Move(125, 1500, 7.5);
+        Check("unevenly arriving 125 Hz is still 125", InputStats.Nominal(uneven.Rate) == 125, $"rate {uneven.Rate:0.0}");
 
         var k = new InputStats();
         k.Key(1000, 1, true); k.Key(1500, 1, true); k.Key(1530, 1, true);   // auto-repeat of a held key

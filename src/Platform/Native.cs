@@ -68,6 +68,18 @@ internal static unsafe class Native
 
     // ---- user32 / shell32 / dwmapi ----
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)]
+    struct GUITHREADINFO { public int cb; public uint flags; public IntPtr active, focus, capture, menu, move, caret; public RECT rc; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO g);
+
+    /// <summary>The keyboard focus is in a window of this process itself (not in its embedded browser).</summary>
+    public static bool OwnFocus()
+    {
+        var g = new GUITHREADINFO { cb = sizeof(GUITHREADINFO) };
+        if (!GetGUIThreadInfo(0, ref g) || g.focus == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(g.focus, out var pid);
+        return pid == (uint)Environment.ProcessId;
+    }
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);

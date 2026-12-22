@@ -105,8 +105,22 @@ internal static class Installer
 
     public static bool IsInstalledCopy(string exe) => AppPaths.SamePath(exe, AppPaths.InstalledExe);
 
+    static bool SameContent(string a, string b)
+    {
+        try
+        {
+            if (!File.Exists(b) || new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using var fa = File.OpenRead(a);
+            using var fb = File.OpenRead(b);
+            return System.Security.Cryptography.SHA256.HashData(fa).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(fb));
+        }
+        catch (Exception e) { Log.Warn("compare with installed copy: " + e.Message); return false; }
+    }
+
     public static bool SameAsInstalled(string exe)
     {
+        // Two builds can carry the same version number, so the contents decide too.
+        if (!SameContent(exe, AppPaths.InstalledExe)) return false;
         try
         {
             if (!File.Exists(AppPaths.InstalledExe)) return false;
