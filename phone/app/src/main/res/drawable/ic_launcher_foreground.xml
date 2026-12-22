@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- lens ring -->
+    <path android:pathData="M32,49.5 A17.5,17.5 0 1,1 67,49.5 A17.5,17.5 0 1,1 32,49.5 Z"
+        android:fillColor="#00000000" android:strokeColor="#FF38D0FF" android:strokeWidth="5" />
+    <!-- handle -->
+    <path android:pathData="M64,64 L76,76"
+        android:strokeColor="#FF38D0FF" android:strokeWidth="7.5" android:strokeLineCap="round" />
+    <!-- pulse -->
+    <path android:pathData="M36.5,50 L43,50 L46.25,41.5 L50.75,58.5 L54.25,46 L56.75,50 L62.5,50"
+        android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.25"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

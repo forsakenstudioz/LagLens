@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LagLens</title>
+<link rel="stylesheet" href="uPlot.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="nav" aria-label="Main">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="8" fill="#13253a"/>
+        <circle cx="14" cy="14" r="8.2" fill="none" stroke="#38d0ff" stroke-width="2.6"/>
+        <path d="M20.2 20.2 L26 26" stroke="#38d0ff" stroke-width="3.4" stroke-linecap="round"/>
+        <path d="M7.5 14.3h3l1.6-4 2.1 7.7 1.6-5.3 1.1 1.6h2.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      <span>LagLens</span>
+    </div>
+    <nav id="nav"></nav>
+    <div class="nav-foot" id="navFoot"></div>
+  </aside>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="tooltip" class="tooltip" role="status" hidden></div>
+<div id="toast" class="toast" role="alert" hidden></div>
+<div id="overlay" class="overlay" hidden></div>
+<script src="uPlot.iife.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

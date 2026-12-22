@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>LagLens</AssemblyName>
+    <RootNamespace>LagLens</RootNamespace>
+    <Version>1.1.1</Version>
+    <FileVersion>1.1.1.0</FileVersion>
+    <Product>LagLens</Product>
+    <AssemblyTitle>LagLens network monitor</AssemblyTitle>
+    <Description>Network monitor for PC gamers</Description>
+    <Copyright>LagLens</Copyright>
+    <ApplicationIcon>..\assets\LagLens.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1416;WFO1000;WFAC010</NoWarn>
+    <!-- The WebView2 package also references its WPF control; harmless for this WinForms app. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Use Windows' own NLS globalization instead of loading ICU: less memory. -->
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
+    <!-- Keep the heap small for an always-on tray app. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\web\*.*" LogicalName="web/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\assets\LagLens.ico" LogicalName="LagLens.ico" />
+    <EmbeddedResource Include="..\phone\dist\LagLens-Phone.apk" LogicalName="phone.apk" Condition="Exists('..\phone\dist\LagLens-Phone.apk')" />
+  </ItemGroup>
+
+</Project>
