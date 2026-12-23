@@ -512,8 +512,8 @@ public final class MainActivity extends Activity {
         final Chart chart = new Chart(MainActivity.this);
         TextView pcName, connText, banner, orbIcon, headline, reason, bigValue, bigLabel, footer;
         View connDot, orb;
-        LinearLayout gameCard, causeCard, nowRow, pcBox, inputBox;
-        String inputShown = "";
+        LinearLayout gameCard, causeCard, nowRow, pcBox, inputBox, dnsBox;
+        String inputShown = "", dnsShown = "";
         TextView gameTitle, gameServer, gameStats, gameNote, causeVerdict, causeDetail, pcHead, pcReason, fpsLine;
         TextView wifiSignal, wifiBand, wifiSpeed, wifiLatency;
         GridLayout tiles, pcTiles;
@@ -604,6 +604,10 @@ public final class MainActivity extends Activity {
             tiles = grid();
             col.addView(tiles);
 
+            // the PC's DNS servers
+            dnsBox = column();
+            col.addView(dnsBox);
+
             // chart
             LinearLayout cc = card();
             cc.addView(text("Ping, last 3 minutes", 16, INK, true));
@@ -647,6 +651,36 @@ public final class MainActivity extends Activity {
             footer = text("", 12, INK3, false);
             col.addView(footer, lp(0, 6, 0, 0));
             return sv;
+        }
+
+        /** Every DNS server the PC uses. LagLens before 1.2.4 on the PC doesn't send the list: the section then stays hidden. */
+        void updateDns(JSONArray list) {
+            String now = list == null ? "" : list.toString();
+            if (now.equals(dnsShown)) return;
+            dnsShown = now;
+            dnsBox.removeAllViews();
+            if (list == null) return;
+            dnsBox.addView(section("PC's DNS servers (last 10 minutes)"));
+            LinearLayout c = card();
+            if (list.length() == 0) c.addView(text("Windows reports no DNS server for this connection.", 13, INK2, false));
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject s = list.optJSONObject(i);
+                if (s == null) continue;
+                String ip = s.optString("ip");
+                int n = s.optInt("n"), fail = s.optInt("fail");
+                double last = s.optDouble("last", Double.NaN), avg = s.optDouble("avg", Double.NaN);
+                LinearLayout r = row();
+                LinearLayout l = column();
+                l.addView(text(dnsOwner(ip, s.optBoolean("router")) + "  ·  " + (s.optBoolean("v6") ? "IPv6" : "IPv4"), 12, INK2, false));
+                l.addView(text(ip, 15, INK, true));
+                l.addView(text(n == 0 ? "Checking…" : "Last " + (Double.isNaN(last) ? "no reply" : ms(last)) + "  ·  average " + ms(avg)
+                        + "  ·  " + fail + " of " + n + " failed", 12, INK2, false));
+                r.addView(l, new LinearLayout.LayoutParams(0, WRAP, 1));
+                if (n > 0) r.addView(chip(dnsGrade(avg, fail, n)));
+                c.addView(r, lp(0, i == 0 ? 0 : 12, 0, 0));
+            }
+            c.addView(text("Good is under 50 ms. Slow DNS delays logins, matchmaking and opening websites; it doesn't change your ping in a match.", 12, INK3, false), lp(0, 10, 0, 0));
+            dnsBox.addView(c);
         }
 
         void updateInput(JSONArray tests) {
@@ -753,6 +787,8 @@ public final class MainActivity extends Activity {
             } else causeCard.setVisibility(View.GONE);
 
             updateTiles(tiles, tileMap, o.optJSONArray("metrics"));
+            JSONObject net = o.optJSONObject("net");
+            updateDns(net != null ? net.optJSONArray("dnsServers") : null);
 
             nowRow.removeAllViews();
             String[][] keys = { { "gamePing", "Game" }, { "inetPing", "Internet" }, { "routerPing", "Router" } };
@@ -1242,6 +1278,24 @@ public final class MainActivity extends Activity {
             case 4: return "Very bad: expect serious lag or disconnects";
             default: return "Collecting data…";
         }
+    }
+
+    /** Same names and limits as the PC's own DNS card (web/app.js). */
+    static String dnsOwner(String ip, boolean router) {
+        if (router) return "Your router";
+        if (ip.matches("8\\.8\\.(8\\.8|4\\.4)|2001:4860:4860:.*")) return "Google";
+        if (ip.matches("1\\.[01]\\.[01]\\.[123]|2606:4700:4700:.*")) return "Cloudflare";
+        if (ip.matches("(9\\.9\\.9\\.|149\\.112\\.112\\.|2620:fe:).*")) return "Quad9";
+        if (ip.matches("(208\\.67\\.22[02]\\.|2620:119:).*")) return "OpenDNS";
+        if (ip.matches("(94\\.140\\.1[45]\\.|2a10:50c0:).*")) return "AdGuard";
+        return "Other";
+    }
+
+    static int dnsGrade(double avg, int fail, int n) {
+        if (Double.isNaN(avg)) return 4;
+        int g = lower(avg, 20, 50, 100, 250);
+        double pct = 100.0 * fail / n;
+        return pct >= 20 ? 4 : pct >= 5 ? Math.max(g, 3) : g;
     }
 
     static int lower(double v, double a, double b, double c, double d) {

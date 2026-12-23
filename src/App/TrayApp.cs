@@ -194,8 +194,6 @@ internal sealed class TrayApp : ApplicationContext, IUiHost
 
     public T Invoke<T>(Func<T> f) => _invoker.InvokeRequired ? (T)_invoker.Invoke(f) : f();
 
-    public void FocusNative() => _dash?.FocusNative();
-
     public string? SaveFileDialog(string name, string folder)
     {
         Directory.CreateDirectory(folder);

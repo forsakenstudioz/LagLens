@@ -292,14 +292,49 @@ internal sealed class Monitor : IGameSink, IDisposable
         lock (slot) if (slot.Sec == sec) slot.Set(kind, v);
     }
 
+    const int DnsKeep = 20; // lookups kept per server: 10 minutes
+    readonly Dictionary<string, Queue<float>> _dnsTimes = new();
+
+    async Task<float> TimeDns(IPAddress server)
+    {
+        float v = await DnsProbe.QueryAsync(server, 1800).ConfigureAwait(false);
+        lock (_dnsTimes)
+        {
+            var key = server.ToString();
+            if (!_dnsTimes.TryGetValue(key, out var q)) _dnsTimes[key] = q = new Queue<float>();
+            q.Enqueue(v);
+            while (q.Count > DnsKeep) q.Dequeue();
+        }
+        return v;
+    }
+
+    /// <summary>Every DNS server of the current connection with its answer times over the last 10 minutes.</summary>
+    object[] DnsJson(NetSnapshot net)
+    {
+        lock (_dnsTimes)
+            return net.Dns.Take(6).Select(d =>
+            {
+                var t = _dnsTimes.TryGetValue(d.ToString(), out var q) ? q.ToArray() : Array.Empty<float>();
+                var ok = t.Where(v => !float.IsNaN(v)).ToArray();
+                return (object)new
+                {
+                    ip = d.ToString(), v6 = d.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6, router = d.Equals(net.Gateway),
+                    n = t.Length, fail = t.Length - ok.Length,
+                    last = t.Length > 0 && !float.IsNaN(t[^1]) ? Math.Round(t[^1], 1) : (double?)null,
+                    avg = ok.Length > 0 ? Math.Round(ok.Average(), 1) : (double?)null,
+                };
+            }).ToArray();
+    }
+
     void LaunchDns(ProbeSlot slot, List<IPAddress> servers)
     {
         long sec;
         lock (slot) { sec = slot.Sec; slot.Dns = float.NaN; }
         var list = servers.Take(2).ToList();
+        foreach (var extra in servers.Skip(2).Take(4)) _ = Task.Run(() => TimeDns(extra)); // only for the server list; the score uses the first two
         _ = Task.Run(async () =>
         {
-            var res = await Task.WhenAll(list.Select(s => DnsProbe.QueryAsync(s, 1800))).ConfigureAwait(false);
+            var res = await Task.WhenAll(list.Select(TimeDns)).ConfigureAwait(false);
             float best = float.NaN;
             foreach (var v in res) if (v >= 0 && (float.IsNaN(best) || v < best)) best = v;
             _dnsOk = !float.IsNaN(best);
@@ -370,6 +405,7 @@ internal sealed class Monitor : IGameSink, IDisposable
             Log.Info($"network: {n.Kind} '{n.Name}' ({n.Desc}) gw={n.Gateway} dns={string.Join(",", n.Dns)} up={n.Up}");
             _prevRx = -1;
             _lastDns = 0;
+            lock (_dnsTimes) _dnsTimes.Clear();
             if (n.Up && old.Up && old.IfIndex != n.IfIndex)
                 AddEvent(T, null, "network", 0, $"Switched to {n.Kind}", $"{n.Name} ({n.Desc})");
             if (n.Kind == "Wi-Fi") { try { Wifi = WifiReader.Read(n.Id); } catch { } }
@@ -692,7 +728,7 @@ internal sealed class Monitor : IGameSink, IDisposable
             net = new
             {
                 kind = net.Kind, name = net.Name, desc = net.Desc, speedMbps = net.SpeedBps / 1_000_000, gateway = net.Gateway?.ToString(),
-                dns = net.Dns.Select(d => d.ToString()).ToArray(), ipv6 = net.HasIPv6, up = net.Up,
+                dns = net.Dns.Select(d => d.ToString()).ToArray(), dnsServers = DnsJson(net), ipv6 = net.HasIPv6, up = net.Up,
                 wifi = wifi == null ? null : new { wifi.Connected, ssid = wifi.Ssid, band = wifi.Band, wifi.Channel, wifi.Phy, wifi.Rssi, wifi.Quality, rx = wifi.RxMbps, tx = wifi.TxMbps, error = wifi.Error },
                 isp = isp == null ? null : new { org = isp.Org, place = isp.Place },
             },

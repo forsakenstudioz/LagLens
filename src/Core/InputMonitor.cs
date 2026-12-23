@@ -20,9 +20,6 @@ internal sealed unsafe class InputMonitor : IDisposable
     [DllImport("user32.dll")] static extern bool PostThreadMessageW(uint tid, uint msg, IntPtr w, IntPtr l);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
-    /// <summary>Developer check only: also time movement while another window is active.</summary>
-    static readonly bool AnyWindow = Environment.GetEnvironmentVariable("LAGLENS_INPUT_ANY") == "1";
-
     sealed class Dev { public required InputDevice Info; public InputStats Stats = new(); public double LastSeen = -1; }
 
     readonly Monitor _mon;
@@ -100,6 +97,25 @@ internal sealed unsafe class InputMonitor : IDisposable
         }
     }
 
+    double _pageOffset = double.NaN;
+
+    /// <summary>Mouse movement seen by the page's test area: <paramref name="t"/> = the page's own event times (ms), <paramref name="mag"/> = distance moved.</summary>
+    public void Motion(double[] t, int[] mag)
+    {
+        if (t.Length == 0 || t.Length != mag.Length) return;
+        lock (_g)
+        {
+            if (_thread == null) return;
+            var d = _devs.Values.Where(x => x.Info.Kind is "mouse" or "touchpad" && x.LastSeen >= 0).MaxBy(x => x.LastSeen)
+                    ?? _devs.Values.FirstOrDefault(x => x.Info.Kind == "mouse" && x.Info.Main);
+            if (d == null) return;
+            // One fixed offset between the two clocks keeps the gaps exact; it only changes when the page was reloaded.
+            double now = Now() - _clock0;
+            if (double.IsNaN(_pageOffset) || Math.Abs(t[^1] + _pageOffset - now) > 2000) { _pageOffset = now - t[^1]; d.Stats.Break(); }
+            for (int i = 0; i < t.Length; i++) d.Stats.Motion(t[i] + _pageOffset, mag[i]);
+        }
+    }
+
     void Refresh()
     {
         _byHandle.Clear();
@@ -132,23 +148,14 @@ internal sealed unsafe class InputMonitor : IDisposable
             if (!RegisterRawInputDevices(reg, (uint)usages.Length, (uint)sizeof(RAWINPUTDEVICE)))
                 throw new InvalidOperationException("Windows refused raw input (error " + Marshal.GetLastWin32Error() + ")");
             var buf = stackalloc byte[4096];
-            double fgAt = -1000;
-            bool front = false;
             while (GetMessageW(out var m, IntPtr.Zero, 0, 0) > 0)
             {
                 double now = Now();
                 if (m.msg == WM_INPUT)
                 {
-                    if (now - fgAt > 50)
-                    {
-                        fgAt = now;
-                        bool was = front;
-                        front = Native.OwnFocus() || AnyWindow;
-                        if (front != was) lock (_g) foreach (var x in _devs.Values) x.Stats.Break();
-                    }
                     uint size = 4096;
                     uint got = GetRawInputData(m.l, 0x10000003, buf, ref size, 24);
-                    if (got != uint.MaxValue && got >= 24) OnInput(buf, now - _clock0, front);
+                    if (got != uint.MaxValue && got >= 24) OnInput(buf, now - _clock0);
                 }
                 else if (m.msg == WM_INPUT_DEVICE_CHANGE) lock (_g) Refresh();
                 DispatchMessageW(ref m);
@@ -168,7 +175,7 @@ internal sealed unsafe class InputMonitor : IDisposable
         }
     }
 
-    void OnInput(byte* b, double ms, bool front)
+    void OnInput(byte* b, double ms)
     {
         uint type = *(uint*)b;
         var h = *(IntPtr*)(b + 8);
@@ -187,9 +194,8 @@ internal sealed unsafe class InputMonitor : IDisposable
             if (type == 0)
             {
                 ushort bf = *(ushort*)(p + 4);
-                int x = *(int*)(p + 12), y = *(int*)(p + 16);
-                // Windows 11 passes real mice on at only 125 reports per second unless this process has the focus (simulated input is not limited).
-                if ((x != 0 || y != 0) && front) d.Stats.Motion(ms, Math.Abs(x) + Math.Abs(y));
+                // Movement is timed by the page's test area (see Motion): Windows 11 passes real mice on to us at only 125 reports per second
+                // because the focus belongs to the WebView2 process. Here it only tells which mouse is in use.
                 for (int i = 0; i < 5; i++)
                 {
                     if ((bf & (1 << (2 * i))) != 0 && d.Stats.Key(ms, i, true) && i < 2 && d.Info.Kind != "other") _compare?.Button(ms);
@@ -235,7 +241,7 @@ internal sealed unsafe class InputMonitor : IDisposable
         {
             string should = i.Kind == "mouse" ? "500 per second or more (1000 is the gaming standard)" : "125 per second or more";
             if (double.IsNaN(rate))
-                Add("rate", "Report rate", "–", -1, should, "How many times per second the device really reports.", i.Kind == "controller" ? "move both sticks in circles" : "move it in quick circles to measure");
+                Add("rate", "Report rate", "–", -1, should, "How many times per second the device really reports.", i.Kind == "controller" ? "move both sticks in circles" : "move it in quick circles in the test area");
             else
             {
                 bool slower = !double.IsNaN(i.PollMs) && rate < 1000 / i.PollMs * 0.8;

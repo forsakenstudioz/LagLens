@@ -720,12 +720,13 @@
     const trafficChart = new TimeChart(trafficCard.body, { series: trafficSeries(), yFmt: fmtRate, axisFmt: fmtAxisRate, floor: 125000, height: 160, guide: TRAFFIC_GUIDE });
     const pcEl = h('div');
     const causeEl = h('div');
+    const dnsCard = card('DNS servers', 'Every server this connection uses, checked every 30 seconds (last 10 minutes)');
     const appsCard = card('Apps using the internet now', 'Average of the last 5 seconds');
     const eventsCard = card('Recent events', 'Internet drops and network changes in the last 24 hours',
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => go('history') }, 'History'));
     root.append(heroEl, limited, gameEl,
       h('div', { class: 'section-title' }, h('h2', {}, 'Right now (last 2 minutes)')),
-      tiles.el, causeEl, pcEl, pingCard.el, trafficCard.el, h('div', { class: 'grid cols-2' }, appsCard.el, eventsCard.el));
+      tiles.el, dnsCard.el, causeEl, pcEl, pingCard.el, trafficCard.el, h('div', { class: 'grid cols-2' }, appsCard.el, eventsCard.el));
 
     let raw = null;
     api('live.series', { seconds: 300 }).then(s => {
@@ -753,6 +754,7 @@
       renderLimited(limited, d);
       renderGame(gameEl, d, routeOpen, v => { routeOpen = v; renderGame(gameEl, d, routeOpen, null); });
       tiles.update(d.metrics);
+      renderDns(dnsCard.body, d);
       if (d.pc && d.pc.refresh) screenHz = d.pc.refresh;
       clear(pcEl).append(pcStripCard(d));
       clear(causeEl);
@@ -780,6 +782,34 @@
     onCleanup(() => { liveSubs.delete(onLive); pingChart.destroy(); trafficChart.destroy(); });
   }
 
+  const DNS_OWNERS = [
+    ['Google', /^(8\.8\.(8\.8|4\.4)|2001:4860:4860:)/], ['Cloudflare', /^(1\.[01]\.[01]\.[123]|2606:4700:4700:)/], ['Quad9', /^(9\.9\.9\.|149\.112\.112\.|2620:fe:)/],
+    ['OpenDNS', /^(208\.67\.22[02]\.|2620:119:)/], ['AdGuard', /^(94\.140\.1[45]\.|2a10:50c0:)/],
+  ];
+  const dnsOwner = s => s.router ? 'Your router' : (DNS_OWNERS.find(o => o[1].test(s.ip)) || ['Other'])[0];
+
+  function renderDns(el, d) {
+    clear(el);
+    const list = (d.net && d.net.dnsServers) || [];
+    if (!list.length) { el.append(h('p', { class: 'muted' }, 'Windows reports no DNS server for this connection.')); return; }
+    const grade = s => {
+      if (!s.n) return -1;
+      if (s.avg == null) return 4;
+      const g = lower(s.avg, [20, 50, 100, 250]), pct = 100 * s.fail / s.n;
+      return pct >= 20 ? 4 : pct >= 5 ? Math.max(g, 3) : g;
+    };
+    el.append(table([
+      { label: 'Provider', get: s => h('b', {}, dnsOwner(s)) },
+      { label: 'Address', get: s => s.ip },
+      { label: 'Type', get: s => s.v6 ? 'IPv6' : 'IPv4' },
+      { label: 'Last answer', r: true, get: s => s.last != null ? fmtMs(s.last) : s.n ? 'No reply' : '–' },
+      { label: 'Average', r: true, get: s => s.avg != null ? fmtMs(s.avg) : '–' },
+      { label: 'Failed', r: true, get: s => s.n ? `${s.fail} of ${s.n}` : '–' },
+      { label: 'Verdict', get: s => s.n ? chip(grade(s)) : h('span', { class: 'muted' }, 'Checking…') },
+    ], list),
+    h('p', { class: 'small muted', style: 'margin-top:10px' }, 'Good is under 50 ms. DNS turns names like google.com into addresses. Slow DNS delays logins, matchmaking and opening websites; it doesn\'t change your ping in a match.'));
+  }
+
   function renderHero(el, d, raw) {
     const online = d.status.online;
     const st = online ? statusOf(d.status.grade) : 'critical';
@@ -795,7 +825,10 @@
     }
     if (net.gateway) facts.push(h('span', { class: 'pill' }, icon('router'), 'Router ', h('b', {}, net.gateway)));
     if (net.isp && net.isp.org) facts.push(h('span', { class: 'pill' }, icon('globe'), h('b', {}, net.isp.org.replace(/^AS\d+\s+/, '')), net.isp.place ? ` · ${net.isp.place}` : ''));
-    if (net.dns && net.dns.length) facts.push(h('span', { class: 'pill' }, 'DNS ', h('b', {}, net.dns.slice(0, 2).join(', '))));
+    if (net.dns && net.dns.length) {
+      const v4 = net.dns.filter(x => !x.includes(':')), who = dnsOwner({ ip: (v4[0] || net.dns[0]), router: (v4[0] || net.dns[0]) === net.gateway });
+      facts.push(h('span', { class: 'pill' }, 'DNS ', h('b', {}, (who === 'Other' ? '' : who + ' ') + (v4.length ? v4 : net.dns).slice(0, 2).join(', '))));
+    }
 
     const gameOn = d.game && d.game.match;
     let figure = null, figLabel = '';
@@ -1519,12 +1552,20 @@
   // ================================================================ page: Keyboard and mouse
   function pageInput(root) {
     root.append(pageHead('Keyboard and mouse', 'How much delay your keyboard, mouse and controller add, and whether they work properly.',
-      h('button', { class: 'btn', type: 'button', onclick: e => { e.currentTarget.blur(); api('input.reset').then(poll).catch(showError); } }, icon('refresh'), 'Start over')));
+      h('button', { class: 'btn', type: 'button', onclick: e => { e.currentTarget.blur(); resetZone(); api('input.reset').then(poll).catch(showError); } }, icon('refresh'), 'Start over')));
     const note = h('div');
+    const zone = h('div', { class: 'zone' });
+    const trail = h('canvas', { class: 'zone-trail' });
+    const zNow = h('b', { class: 'zone-num' }, '0');
+    const zHint = h('div', { class: 'zone-hint' }, 'Move the mouse in fast circles in here');
+    const zAvg = h('b', {}, '–'), zMax = h('b', {}, '–'), zCount = h('b', {}, '0');
+    zone.append(trail, h('div', { class: 'zone-mid' }, zNow, h('div', { class: 'muted' }, 'reports per second (Hz)'), zHint));
     const pad = h('section', { class: 'card pad' },
-      h('div', { class: 'pad-title' }, 'Test here'),
-      h('p', { class: 'muted' }, 'Move the mouse in fast circles for 5 seconds, click a few times, then press at least 20 keys. For a controller, move both sticks in circles.'),
-      h('p', { class: 'small faint', style: 'margin-top:6px' }, 'LagLens measures only when a key or button is pressed. It never keeps which key it was, and it listens only while this page is open and no game is running.'));
+      h('div', { class: 'pad-title' }, 'Mouse test area'),
+      zone,
+      h('div', { class: 'zone-stats' }, h('span', {}, 'Average ', zAvg), h('span', {}, 'Highest ', zMax), h('span', {}, 'Reports ', zCount)),
+      h('p', { class: 'muted' }, 'Circle fast for 5 seconds and click a few times. Then press at least 20 keys to test the keyboard. For a controller, move both sticks in circles.'),
+      h('p', { class: 'small faint', style: 'margin-top:6px' }, 'Only movement inside the box counts. LagLens never keeps which key you pressed, and it listens only while this page is open and no game is running.'));
     const devHost = h('div', { class: 'stack' });
     const chartCard = card('Mouse reports per second', 'The fastest moment of each second', tableButton(() => chart));
     const chart = new TimeChart(chartCard.body, {
@@ -1542,16 +1583,53 @@
     window.addEventListener('keydown', eat);
     onCleanup(() => window.removeEventListener('keydown', eat));
 
-    // A focused web page makes Windows limit the mouse to 125 reports per second, so using the mouse hands the focus to the window itself.
-    let focusAt = 0;
-    const handFocus = () => {
-      if (!document.hasFocus() || performance.now() - focusAt < 100) return;
-      focusAt = performance.now();
-      api('input.focus').catch(() => { });
+    // The mouse is timed here, from the browser's own events, like polling rate websites do. Raw input in LagLens.exe can't do it:
+    // Windows 11 limits it to 125 reports per second while the page's process has the focus.
+    const WIN = 250, PAUSE = 20;
+    let seg = [], rates = [], total = 0, lastT = 0, lastX = 0, lastY = 0, sendT = [], sendM = [], pts = [];
+    const onRaw = e => {
+      if (e.pointerType !== 'mouse') return;
+      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      const box = zone.getBoundingClientRect();
+      for (const x of list.length ? list : [e]) {
+        const t = x.timeStamp, mag = Math.abs(x.screenX - lastX) + Math.abs(x.screenY - lastY);
+        lastX = x.screenX; lastY = x.screenY;
+        if (t < lastT) continue;
+        if (t - lastT > PAUSE) seg = [];
+        lastT = t;
+        total++;
+        seg.push(t);
+        if (seg.length > 1 && t - seg[0] >= WIN) {
+          rates.push((seg.length - 1) * 1000 / (t - seg[0]));
+          if (rates.length > 400) rates.shift();
+          seg = [t];
+        }
+        sendT.push(t); sendM.push(Math.round(mag));
+      }
+      pts.push([e.clientX - box.left, e.clientY - box.top, e.timeStamp]);
     };
-    window.addEventListener('pointermove', handFocus);
-    window.addEventListener('pointerup', handFocus);
-    onCleanup(() => { window.removeEventListener('pointermove', handFocus); window.removeEventListener('pointerup', handFocus); });
+    const resetZone = () => { seg = []; rates = []; total = 0; };
+    zone.addEventListener('onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove', onRaw);
+    const zoneTimer = setInterval(() => {
+      if (sendT.length) { api('input.motion', { t: sendT, m: sendM }).catch(() => { }); sendT = []; sendM = []; }
+      const moving = performance.now() - lastT < 300;
+      zNow.textContent = moving && rates.length ? String(Math.round(rates.at(-1))) : '0';
+      zAvg.textContent = rates.length ? `${Math.round(rates.reduce((a, b) => a + b, 0) / rates.length)} Hz` : '–';
+      zMax.textContent = rates.length ? `${Math.round(Math.max(...rates))} Hz` : '–';
+      zCount.textContent = total.toLocaleString('en');
+      zHint.textContent = moving ? 'Keep going, fast circles' : rates.length >= 8 ? 'Done. The verdict is below.' : 'Move the mouse in fast circles in here';
+      // fading trail of the last 0.6 s
+      const now = performance.now(), w = zone.clientWidth, ht = zone.clientHeight, g = trail.getContext('2d');
+      if (trail.width !== w || trail.height !== ht) { trail.width = w; trail.height = ht; }
+      if (pts.length || trail.dataset.dirty) {
+        pts = pts.filter(p => now - p[2] < 600);
+        g.clearRect(0, 0, w, ht);
+        g.fillStyle = 'rgba(56, 208, 255, 0.45)';
+        for (const p of pts) g.fillRect(p[0] - 1, p[1] - 1, 2, 2);
+        trail.dataset.dirty = pts.length ? '1' : '';
+      }
+    }, 100);
+    onCleanup(() => clearInterval(zoneTimer));
 
     const devs = new Map();
     const LINK_NOTE = {
@@ -1595,7 +1673,7 @@
     });
     cmp.body.append(
       h('ol', { class: 'steps' },
-        h('li', {}, 'Press Start comparison, then move the pointer over the "Test here" box.'),
+        h('li', {}, 'Press Start comparison, then move the pointer over the mouse test area.'),
         h('li', {}, 'Lay the mouse on the keyboard so that its left button rests on a key, for example Space.'),
         h('li', {}, 'Push them down together with one finger, 15 times or more. One push must trigger both.')),
       h('div', { class: 'row-actions', style: 'margin:12px 0' }, cmpBtn), cmpText,

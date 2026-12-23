@@ -42,20 +42,6 @@ internal sealed class DashboardForm : Form
         catch { }
     }
 
-    /// <summary>
-    /// Takes the keyboard focus during mouse tests. Windows 11 limits raw mouse input to 125 reports per second for every process
-    /// but the focused one, and a focused web page belongs to the WebView2 process, not to LagLens.
-    /// </summary>
-    sealed class FocusHolder : Control
-    {
-        public FocusHolder() { SetStyle(ControlStyles.Selectable, true); TabStop = true; Size = new Size(1, 1); AccessibleName = "Mouse test"; }
-        protected override bool IsInputKey(Keys k) => (k & Keys.KeyCode) != Keys.Tab;
-    }
-
-    readonly FocusHolder _holder = new();
-
-    public void FocusNative() { if (ContainsFocus || Native.GetForegroundWindow() == Handle) _holder.Focus(); }
-
     public string? ScreenshotPath { get; init; }
     public int ScreenshotDelayMs { get; init; } = 3000;
     public int ScrollTo { get; init; }
@@ -85,7 +71,6 @@ internal sealed class DashboardForm : Form
         }
         _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(14, 16, 21) };
         Controls.Add(_web);
-        Controls.Add(_holder);
         _bridge = new Bridge(mon, host);
         Load += async (_, _) => await InitAsync();
     }

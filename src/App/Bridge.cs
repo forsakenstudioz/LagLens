@@ -240,8 +240,8 @@ internal sealed class Bridge
 
             case "input.live":
                 return _mon.Input.Live();
-            case "input.focus":
-                _ui.Invoke(() => { _ui.FocusNative(); return 0; });
+            case "input.motion":
+                _mon.Input.Motion(p.GetProperty("t").EnumerateArray().Select(x => x.GetDouble()).ToArray(), p.GetProperty("m").EnumerateArray().Select(x => (int)x.GetDouble()).ToArray());
                 return true;
             case "input.reset":
                 _mon.Input.Reset();
@@ -491,7 +491,6 @@ internal interface IUiHost
 {
     T Invoke<T>(Func<T> f);
     string? SaveFileDialog(string name, string folder);
-    void FocusNative();
     void RestartElevated();
     void Uninstall();
     void ExitApp();
