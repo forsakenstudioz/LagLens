@@ -878,7 +878,7 @@
         m.owner ? h('span', { class: 'pill' }, 'Hosted by ', h('b', {}, m.owner)) : null,
         h('span', { class: 'pill' }, `On this server ${fmtDur(d.t - m.since)}`));
     } else {
-      server.append(h('span', { class: 'pill' }, d.etw === 'on' ? 'In menus or loading: no game-server traffic yet' : 'Game server not visible in limited mode'));
+      server.append(h('span', { class: 'pill' }, d.etw === 'on' ? 'No game server in use: offline, in menus or loading' : 'Game server not visible in limited mode'));
     }
     const notes = [];
     if (m && m.pingMode === 'hop') notes.push(h('p', { class: 'small muted', style: 'margin-top:8px' }, `This server ignores ping, so LagLens pings the last router in front of it (${m.pingTarget}). Game freezes below are measured from the game's own traffic.`));
@@ -898,14 +898,78 @@
     }
   }
 
+  // ================================================================ My games
+  const addGameButton = () => h('button', { class: 'btn', type: 'button', onclick: showMyGames }, icon('game'), 'Add my game');
+
+  async function showMyGames() {
+    const o = $('#overlay');
+    const back = document.activeElement;
+    let data;
+    try { data = await api('games.list'); } catch (e) { showError(e); return; }
+    const mine = h('div'), open = h('div');
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    const onBack = e => { if (e.target === o) close(); };
+    function close() {
+      o.hidden = true;
+      clear(o);
+      o.removeEventListener('mousedown', onBack);
+      document.removeEventListener('keydown', onKey);
+      if (back && back.isConnected) back.focus();
+    }
+    const call = async (m, p, msg) => {
+      try { data = await api(m, p); render(); if (msg) toast(msg); } catch (e) { showError(e); }
+    };
+    function openRow(a) {
+      const text = h('div', { class: 'grow' }, h('b', {}, a.known || a.title), h('div', { class: 'd mono' }, a.exe));
+      if (a.known) return h('div', { class: 'setting' }, text, h('span', { class: 'small muted nowrap' }, 'Already recognised'));
+      const row = h('div', { class: 'setting' });
+      const pick = h('button', { class: 'btn', type: 'button', 'aria-label': `Add ${a.title}` }, 'Add');
+      pick.addEventListener('click', () => {
+        const name = h('input', { class: 'input', type: 'text', maxlength: '60', 'aria-label': 'Name of the game', value: a.title.slice(0, 60) });
+        const form = h('form', { class: 'gform' }, name,
+          h('button', { class: 'btn primary', type: 'submit' }, 'Save'),
+          h('button', { class: 'btn', type: 'button', onclick: () => { row.replaceWith(openRow(a)); } }, 'Cancel'));
+        form.addEventListener('submit', e => {
+          e.preventDefault();
+          call('games.add', { exe: a.exe, name: name.value }, `${name.value.trim() || a.exe} added. LagLens now treats it as a game.`);
+        });
+        clear(row).append(form);
+        name.focus();
+        name.select();
+      });
+      row.append(text, pick);
+      return row;
+    }
+    function render() {
+      clear(mine);
+      if (data.mine.length) mine.append(h('h3', {}, 'Games you added'), ...data.mine.map(g => h('div', { class: 'setting' },
+        h('div', { class: 'grow' }, h('b', {}, g.name), h('div', { class: 'd mono' }, g.exe)),
+        g.running ? h('span', { class: 'live-badge' }, 'Running') : null,
+        h('button', { class: 'btn danger', type: 'button', 'aria-label': `Remove ${g.name}`, onclick: () => call('games.remove', { exe: g.exe }, `${g.name} removed. Its past sessions stay.`) }, 'Remove'))));
+      clear(open).append(h('h3', {}, 'Open apps'), ...(data.open.length ? data.open.map(openRow)
+        : [h('p', { class: 'muted', style: 'margin-top:8px' }, 'No other apps are open. Start your game, then press Refresh.')]));
+    }
+    render();
+    const done = h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Done');
+    clear(o).append(h('div', { class: 'box games', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Add my game' },
+      h('h2', {}, 'Add my game'),
+      h('p', { class: 'muted' }, 'Start your game, switch back here with Alt+Tab, and add it. LagLens records a session every time it runs, even offline or in a small window. Offline games show FPS and PC results only, because there is no server to measure.'),
+      mine, open,
+      h('div', { class: 'row-actions' }, done, h('button', { class: 'btn', type: 'button', onclick: () => call('games.list', {}) }, icon('refresh'), 'Refresh'))));
+    o.addEventListener('mousedown', onBack);
+    document.addEventListener('keydown', onKey);
+    o.hidden = false;
+    done.focus();
+  }
+
   // ================================================================ page: Game sessions
   async function pageSessions(root, arg) {
-    root.append(pageHead('Game sessions', 'Every time you played with LagLens running: the servers, the ping, and what went wrong.'));
+    root.append(pageHead('Game sessions', 'Every time you played with LagLens running: the servers, the ping, and what went wrong.', addGameButton()));
     const list = await api('sessions', { limit: 300 });
     if (!list.length) {
       root.append(h('section', { class: 'card' }, h('div', { class: 'empty-state' }, icon('game'),
         h('h3', {}, 'No games yet'),
-        h('p', {}, 'Play a game with LagLens running. It recognises THE FINALS, VALORANT, CS2, Fortnite, Apex Legends and more by name, and any other online game by its traffic.'))));
+        h('p', {}, 'Play a game with LagLens running. It recognises THE FINALS, VALORANT, CS2, Fortnite, Apex Legends and more by name, and most other online games by their traffic. For an offline or windowed game, use "Add my game".'))));
       return;
     }
     const listEl = h('div', { class: 'slist' });
@@ -1379,7 +1443,12 @@
     }, 5000);
     onCleanup(() => clearInterval(phoneTimer));
 
-    root.append(mode.el, modeCard.el, general.el, phoneCard.el, privacy.el, data.el, about.el);
+    const games = card('My games', 'Games LagLens doesn\'t recognise by itself');
+    games.body.append(h('div', { class: 'setting' },
+      h('div', {}, h('div', {}, h('b', {}, 'Add or remove games')),
+        h('div', { class: 'd' }, 'For offline games, games in a small window, and online games LagLens misses, such as Minecraft Java.')), addGameButton()));
+
+    root.append(mode.el, modeCard.el, games.el, general.el, phoneCard.el, privacy.el, data.el, about.el);
   }
 
 

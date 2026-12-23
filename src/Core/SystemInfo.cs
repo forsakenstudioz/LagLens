@@ -100,6 +100,7 @@ internal static class AppNames
             return Services.TryGetValue(svc, out var l) ? l : $"Windows service ({svc})";
         }
         if (Games.TryGetValue(app, out var g)) return g;
+        if (CustomGames.TryName(app, out var own)) return own;
         if (Apps.TryGetValue(app, out var a)) return a;
         return app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app[..^4] : app;
     }

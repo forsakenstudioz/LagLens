@@ -24,7 +24,7 @@ It keeps measuring when the internet is down, so you can see exactly when it dro
 | Keyboard, mouse, controller | On a test page: added wait from USB polling, real report rate (measured in a mouse test area), late reports, switches that double-press by themselves, keys held together, and a keyboard-vs-mouse comparison (Raw Input + USB descriptors) |
 | Network or PC? | Every second of play is classed as a network problem (freeze, lost or slow ping, no internet), a PC problem (stutter, PC hitch, FPS drop) or both |
 
-Games are recognised by name (THE FINALS, VALORANT, CS2, Dota 2, Fortnite, Apex Legends, PUBG, League of Legends, Rainbow Six Siege, Overwatch 2, Rocket League, GTA V, Call of Duty, Marvel Rivals, Roblox, Tarkov, Destiny 2, Rust and more), and any other online game is detected from its traffic (steady two-way UDP to one server while a full-screen app runs).
+Games are recognised by name (THE FINALS, VALORANT, CS2, Dota 2, Fortnite, Apex Legends, PUBG, League of Legends, Rainbow Six Siege, Overwatch 2, Rocket League, GTA V, Call of Duty, Marvel Rivals, Roblox, Tarkov, Destiny 2, Rust and more), and any other online game is detected from its traffic (steady two-way UDP to one server while a full-screen app runs). For anything else (offline games, games in a small window, Minecraft Java), press **Add my game** on the *Game sessions* page or in *Settings* and pick the running app: LagLens then always treats it as a game.
 
 ## Safe with anti-cheat
 

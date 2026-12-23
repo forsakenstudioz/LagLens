@@ -235,6 +235,15 @@ internal sealed class Bridge
                 _mon.TraceNow();
                 return true;
 
+            case "games.list":
+                return CustomGames.List();
+            case "games.add":
+                CustomGames.Add(S(p, "exe"), S(p, "name"));
+                return CustomGames.List();
+            case "games.remove":
+                CustomGames.Remove(S(p, "exe"));
+                return CustomGames.List();
+
             case "settings.set":
                 return SetSetting(S(p, "key"), p);
 

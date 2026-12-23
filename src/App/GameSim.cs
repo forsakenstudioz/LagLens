@@ -163,6 +163,42 @@ internal static class GameSim
             Check(sink.SessionStart == null, "calls are not mistaken for games");
         }
 
+        // 4) Games the user added: offline and windowed, several processes with one name, removal.
+        {
+            CustomGames.Load(new[] { new CustomGame { Exe = "javaw.exe", Name = "Minecraft" } });
+            lines.Add("-- 4) a game the user added");
+
+            var procs = new FakeProcs();
+            procs.Map[6001] = "JavaW.exe";
+            var sink = new Sink();
+            var gt = new GameTracker(sink);
+            long b = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 2000;
+            sink.Base = b;
+            for (int t = 0; t < 1000; t++) gt.Process(b + t, null, procs, 0, false, null, noLoss, false);
+            Check(sink.Name == "Minecraft" && sink.SessionStart <= b + 5, "offline game in the background recognised within 5 s, without the network trace");
+            Check(sink.SessionEnd == null, "an idle offline game stays one session");
+            procs.Map.Remove(6001);
+            for (int t = 1000; t < 1010; t++) gt.Process(b + t, null, procs, 0, false, null, noLoss, false);
+            Check(sink.SessionEnd != null, "session ends when it closes");
+
+            procs = new FakeProcs();
+            procs.Map[6001] = "javaw.exe"; procs.Map[6002] = "javaw.exe";
+            sink = new Sink { Base = b };
+            gt = new GameTracker(sink);
+            for (int t = 0; t < 10; t++) gt.Process(b + t, null, procs, 0, false, null, noLoss, true);
+            Check(sink.SessionStart == null, "two processes with that name: waits until one is used");
+            for (int t = 10; t < 20; t++) gt.Process(b + t, null, procs, 6001, false, null, noLoss, true);
+            var k = Key(6002, "203.0.113.77", 25565);
+            k = new FlowKey { Pid = k.Pid, Proto = 6, Port = k.Port, Hi = k.Hi, Lo = k.Lo };
+            for (int t = 20; t < 40; t++)
+                gt.Process(b + t, new() { [k] = new FlowStats { PktsIn = 40, BytesIn = 8000, PktsOut = 20, BytesOut = 1500 } }, procs, 6002, false, null, noLoss, true);
+            Check(gt.Current?.Pid == 6002 && sink.Id == 2, "moves from the launcher to the game in the same session");
+            Check(sink.Matches.Count == 1 && sink.Matches[0].ip == "203.0.113.77", "its TCP server found in a small window");
+            CustomGames.Load(null);
+            gt.Process(b + 40, null, procs, 6002, false, null, noLoss, true);
+            Check(sink.SessionEnd != null && gt.Current == null, "session ends when the game is removed from the list");
+        }
+
         lines.Insert(0, $"LagLens game-tracking simulation, {DateTime.Now:yyyy-MM-dd HH:mm:ss}: {(allOk ? "ALL PASS" : "SOME CHECKS FAILED")}");
         File.WriteAllText(Path.Combine(AppPaths.DataDir, "selftest-game.txt"), string.Join(Environment.NewLine, lines));
         return allOk ? 0 : 2;

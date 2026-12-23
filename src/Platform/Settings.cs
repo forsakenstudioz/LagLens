@@ -31,6 +31,8 @@ internal sealed class Settings
     public bool PhoneLink { get; set; }
     public int PhonePort { get; set; } = 47620;
     public List<PhoneDevice> Phones { get; set; } = new();
+    /// <summary>Programs the user added as games.</summary>
+    public List<CustomGame> CustomGames { get; set; } = new();
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     static readonly object Gate = new();
@@ -52,6 +54,8 @@ internal sealed class Settings
         if (Current.Mode is not ("light" or "standard" or "detailed")) Current.Mode = "standard";
         if (Current.PhonePort is < 1024 or > 65000) Current.PhonePort = 47620;
         Current.Phones ??= new();
+        Current.CustomGames = (Current.CustomGames ?? new()).Where(g => !string.IsNullOrWhiteSpace(g?.Exe)).ToList();
+        LagLens.CustomGames.Load(Current.CustomGames);
         return Current;
     }
 

@@ -26,7 +26,7 @@ internal sealed class GameSession
     public string Exe = "", Name = "", How = "";
     public long Start, End, LastActive, LastAliveCheck;
     public int MissingChecks;
-    public bool Known;
+    public bool Known, Custom;
     public MatchInfo? Match;
     public int MatchCount;
     public readonly Dictionary<FlowKey, FlowWindow> Flows = new();
@@ -105,7 +105,7 @@ internal sealed class FlowWindow
 }
 
 /// <summary>
-/// Finds the game you are playing (known games by process name, any other game by its traffic pattern:
+/// Finds the game you are playing (known games and the ones the user added by process name, any other game by its traffic pattern:
 /// steady two-way UDP to one server while a full-screen app runs), the server it talks to, and moments
 /// when the server's data stopped arriving.
 /// </summary>
@@ -158,9 +158,20 @@ internal sealed class GameTracker
         if ((sec & 63) == 0)
             foreach (var k in _fullscreen.Where(kv => sec - kv.Value > 300).Select(kv => kv.Key).ToList()) _fullscreen.Remove(k);
 
-        if (Current == null) Detect(sec, flows, procs, etwOk);
+        if (Current is { Custom: true } own && !CustomGames.Has(own.Exe)) EndSession(sec); // removed from "My games"
+        if (Current == null) Detect(sec, flows, procs, fgPid, etwOk);
         var s = Current;
         if (s == null) return res;
+
+        // A launcher and its game can share one program name (Java games do): follow the one being used.
+        if (s.Custom && fgPid > 4 && fgPid != s.Pid && s.Exe.Equals(procs.Exe(fgPid), StringComparison.OrdinalIgnoreCase))
+        {
+            if (s.Match != null) EndMatch(s, s.Match.LastSeen);
+            s.Flows.Clear();
+            s.HasPending = false;
+            s.MissingChecks = 0;
+            s.Pid = fgPid;
+        }
 
         // Has the game closed?
         if (sec - s.LastAliveCheck >= 3)
@@ -275,7 +286,7 @@ internal sealed class GameTracker
         return best;
     }
 
-    void Detect(long sec, Dictionary<FlowKey, FlowStats>? flows, IProcessInfo procs, bool etwOk)
+    void Detect(long sec, Dictionary<FlowKey, FlowStats>? flows, IProcessInfo procs, uint fgPid, bool etwOk)
     {
         if (sec - _lastKnownScan >= 5)
         {
@@ -286,6 +297,11 @@ internal sealed class GameTracker
                     StartSession(pid, exe, name, "known game", sec, true);
                     return;
                 }
+            if (CustomGames.Any && FindCustom(procs, fgPid) is var (cpid, cexe) && CustomGames.TryName(cexe, out var cname))
+            {
+                StartSession(cpid, cexe, cname, "a game you added", sec, true, true);
+                return;
+            }
         }
         if (!etwOk || flows == null) return;
 
@@ -316,11 +332,22 @@ internal sealed class GameTracker
         }
     }
 
-    void StartSession(uint pid, string exe, string name, string how, long sec, bool known)
+    /// <summary>The user's game that is running: the one in front, else the first program with only one process
+    /// (with several, wait until its window is used to know which one is the game).</summary>
+    static (uint pid, string exe)? FindCustom(IProcessInfo procs, uint fgPid)
+    {
+        var fg = fgPid > 4 ? procs.Exe(fgPid) : null;
+        if (fg != null && CustomGames.Has(fg)) return (fgPid, fg);
+        foreach (var g in procs.All().Where(x => CustomGames.Has(x.exe)).GroupBy(x => x.exe, StringComparer.OrdinalIgnoreCase))
+            if (g.Count() == 1) return g.First();
+        return null;
+    }
+
+    void StartSession(uint pid, string exe, string name, string how, long sec, bool known, bool custom = false)
     {
         var s = new GameSession
         {
-            Pid = pid, Exe = exe, Name = name, How = how, Start = sec, LastActive = sec, LastAliveCheck = sec, Known = known,
+            Pid = pid, Exe = exe, Name = name, How = how, Start = sec, LastActive = sec, LastAliveCheck = sec, Known = known, Custom = custom,
         };
         _cands.Clear();
         Current = s;

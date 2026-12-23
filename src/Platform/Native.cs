@@ -74,6 +74,13 @@ internal static unsafe class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO mi);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hwnd, char* buf, int max);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+    [DllImport("user32.dll")] static extern bool EnumWindows(delegate* unmanaged<IntPtr, IntPtr, int> cb, IntPtr p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string? cls, string? title);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern nint GetWindowLongPtrW(IntPtr h, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, char* buf, int max);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -100,6 +107,42 @@ internal static unsafe class Native
             SetProcessWorkingSetSize(GetCurrentProcess(), -1, -1);
         }
         catch { }
+    }
+
+    [UnmanagedCallersOnly]
+    static int CollectWindow(IntPtr h, IntPtr p)
+    {
+        ((List<IntPtr>)GCHandle.FromIntPtr(p).Target!).Add(h);
+        return 1;
+    }
+
+    /// <summary>
+    /// Owner and title of every normal app window (what Alt+Tab shows), front to back. Titles come from the window
+    /// manager, so no message is sent to the app and no handle to its process is opened.
+    /// </summary>
+    public static List<(uint pid, string title)> AppWindows()
+    {
+        var all = new List<IntPtr>();
+        var gc = GCHandle.Alloc(all);
+        try { EnumWindows(&CollectWindow, GCHandle.ToIntPtr(gc)); }
+        finally { gc.Free(); }
+        var res = new List<(uint, string)>();
+        char* buf = stackalloc char[256];
+        foreach (var h in all)
+        {
+            if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) continue;            // GW_OWNER: dialogs of another window
+            if ((GetWindowLongPtrW(h, -20) & 0x80) != 0) continue;                          // WS_EX_TOOLWINDOW
+            if (DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked == 2) continue; // suspended Store apps
+            int n = InternalGetWindowText(h, buf, 256);
+            if (n <= 0) continue;
+            var title = new string(buf, 0, n);
+            GetWindowThreadProcessId(h, out var pid);
+            // Store apps sit inside a frame window that belongs to Windows; the app itself owns the inner window.
+            var inner = FindWindowExW(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+            if (inner != IntPtr.Zero) GetWindowThreadProcessId(inner, out pid);
+            res.Add((pid, title));
+        }
+        return res;
     }
 
     /// <summary>

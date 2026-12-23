@@ -773,7 +773,7 @@ public final class MainActivity extends Activity {
                     gameNote.setText("hop".equals(mode) ? "This server ignores ping, so LagLens pings the last router in front of it." : "none".equals(mode) ? "This server ignores ping; freezes are measured from the game's own traffic." : "");
                     gameNote.setVisibility(gameNote.getText().length() > 0 ? View.VISIBLE : View.GONE);
                 } else {
-                    gameServer.setText("In menus or loading: no game-server traffic yet");
+                    gameServer.setText("No game server in use: offline, in menus or loading");
                     gameStats.setText("Freezes " + game.optInt("stalls") + "    PC hitches " + game.optInt("hitches"));
                     gameNote.setVisibility(View.GONE);
                 }
